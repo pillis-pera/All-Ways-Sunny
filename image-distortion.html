@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Flowing photograph</title>
+  <style>
+    html, body { width: 100%; height: 100%; margin: 0; overflow: hidden; background: #faf9f6; }
+    svg { display: block; width: 100%; height: 100%; }
+  </style>
+</head>
+<body>
+  <svg xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Gently distorted background photograph">
+    <defs>
+      <filter id="refraction" x="-18%" y="-18%" width="136%" height="136%" color-interpolation-filters="sRGB">
+        <feTurbulence id="flow" type="fractalNoise" baseFrequency=".006 .011" numOctaves="2" seed="7" result="field"/>
+        <feOffset id="drift" in="field" result="movingField"/>
+        <feDisplacementMap id="bend" in="SourceGraphic" in2="movingField" scale="0" xChannelSelector="R" yChannelSelector="G"/>
+      </filter>
+    </defs>
+    <g id="surface">
+      <!-- Change this one path to use your own landscape photograph. -->
+      <image id="photo" href="images/marbel.png" x="-6%" y="-6%" width="112%" height="112%" preserveAspectRatio="xMidYMid slice"/>
+    </g>
+  </svg>
+  <script>
+    const surface = document.getElementById('surface');
+    const flow = document.getElementById('flow');
+    const drift = document.getElementById('drift');
+    const bend = document.getElementById('bend');
+    const reduced = matchMedia('(prefers-reduced-motion: reduce)');
+    const strength = 0.082; // Fraction of the shorter edge. Smaller values soften the distortion.
+    let unit, elapsed = 0, previous = null, frame = 0;
+    let activated = false;
+    let flowTime = 0;
+    let flowSpeed = 1;
+    let targetFlowSpeed = 1;
+    const cooldownMs = 2000;
+    let nextClickAt = 0;
+    let transitionStart = 0;
+    let from = [3.8, 7.2];
+    let target = [...from];
+    function resize() {
+      unit = Math.max(1, Math.min(innerWidth, innerHeight));
+      paint();
+    }
+    function paint() {
+    const t = Math.min(1, (elapsed - transitionStart) / 1.5);
+    const blend = t * t * (3 - 2 * t);
+
+    const x = from[0] + (target[0] - from[0]) * blend;
+    const y = from[1] + (target[1] - from[1]) * blend;
+    flow.setAttribute('baseFrequency', `${x / unit} ${y / unit}`);
+      const progress = Math.min(1, elapsed / 1.5);
+      const ease = progress * progress * (3 - 2 * progress);
+      bend.setAttribute('scale', unit * strength * ease);
+      // A closed, slow diagonal drift keeps the deformation continuous during long visits.
+      drift.setAttribute('dx', unit * .055 * Math.sin(flowTime * .14));
+      drift.setAttribute('dy', unit * .045 * Math.sin(flowTime * .11 + .8));
+    }
+    function tick(now) {
+      if (previous === null) previous = now;
+      if (now - previous >= 1000 / 24 - .5) {
+        const dt = Math.min((now - previous) / 1000, 0.12);
+        elapsed += dt;
+
+        // Ease toward the new speed so the image accelerates smoothly.
+        flowSpeed += (targetFlowSpeed - flowSpeed) * (1 - Math.exp(-3 * dt));
+        flowTime += dt * flowSpeed;
+        previous = now;
+        paint();
+      }
+      frame = requestAnimationFrame(tick);
+    }
+    function sync() {
+      cancelAnimationFrame(frame);
+      previous = null;
+      if (!activated || reduced.matches) {
+        surface.removeAttribute('filter');
+      } else {
+        surface.setAttribute('filter', 'url(#refraction)');
+        if (!document.hidden) frame = requestAnimationFrame(tick);
+      }
+    }
+    window.addEventListener('resize', resize);
+    reduced.addEventListener('change', sync);
+    document.addEventListener('visibilitychange', sync);
+    document.addEventListener('click', () => {
+      const now = performance.now();
+      if (reduced.matches || now < nextClickAt) return;
+      nextClickAt = now + cooldownMs;
+      nextClickAt = now + cooldownMs;
+      targetFlowSpeed = Math.min(5, targetFlowSpeed + 1);
+
+      // Start from the pattern currently visible on screen.
+      from = flow.getAttribute('baseFrequency')
+        .trim().split(/\s+/).map(value => Number(value) * unit);
+
+      // Alternate broader and tighter folds so each click looks different.
+      const broader = from[0] >= 4.5;
+      target = broader
+        ? [2 + Math.random() * 1.5, 6 + Math.random() * 2]
+        : [5 + Math.random() * 2, 3 + Math.random() * 2];
+      transitionStart = elapsed;
+
+      if (!activated) {
+        activated = true;
+        sync();
+      }
+    });
+    resize();
+    sync();
+  </script>
+</body>
+</html>
